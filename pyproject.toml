@@ -1,0 +1,6 @@
+[project]
+name = "aseprite-mcp"
+version = "0.1.0"
+description = "Local MCP integration for the Aseprite pixel art editor"
+requires-python = ">=3.10"
+dependencies = ["mcp>=2.3.0,<3"]
