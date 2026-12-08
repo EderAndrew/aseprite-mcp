@@ -9,6 +9,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Lock
+from typing import Any
 from uuid import uuid4
 
 from mcp.server import MCPServer
@@ -16,11 +17,21 @@ from mcp.server.mcpserver import Image
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import TextContent, ToolAnnotations
 
+from art_context import ArtContextError, read_art_context
 from aseprite import AsepriteError, run_lua
+from editor_capture import EditorCaptureError, read_editor_capture
 
 
 SCRIPT_FOLDER = Path(__file__).resolve().parent
 mcp = MCPServer("aseprite-mcp")
+
+
+@dataclass(frozen=True)
+class ArtContext:
+    version: int
+    project: str
+    references: list[dict[str, str | int]]
+    style: dict[str, Any]
 
 
 @dataclass(frozen=True)
@@ -47,6 +58,30 @@ class SpriteInfo:
     frame_count: int
     palette_entries: int
     layers: list[LayerInfo]
+
+
+@dataclass(frozen=True)
+class FrameTiming:
+    frame: int
+    duration_ms: int
+
+
+@dataclass(frozen=True)
+class AnimationTag:
+    name: str
+    from_frame: int
+    to_frame: int
+    direction: str
+    repeats: int
+
+
+@dataclass(frozen=True)
+class SpriteTimeline:
+    path: str
+    frame_count: int
+    total_duration_ms: int
+    frames: list[FrameTiming]
+    tags: list[AnimationTag]
 
 
 @dataclass(frozen=True)
@@ -103,7 +138,7 @@ pending_proposals: dict[str, PendingProposal] = {}
 proposal_lock = Lock()
 
 
-def resolve_sprite_path(path: str, *, new_file: bool = False) -> tuple[Path, str]:
+def assets_root() -> Path:
     configured_root = os.environ.get("ASEPRITE_ASSETS_ROOT")
     if not configured_root:
         raise ToolError("Set ASEPRITE_ASSETS_ROOT to the authorized sprite directory.")
@@ -112,6 +147,11 @@ def resolve_sprite_path(path: str, *, new_file: bool = False) -> tuple[Path, str
     if not root.is_absolute() or not root.is_dir():
         raise ToolError("ASEPRITE_ASSETS_ROOT must be an existing absolute directory.")
 
+    return root
+
+
+def resolve_sprite_path(path: str, *, new_file: bool = False) -> tuple[Path, str]:
+    root = assets_root()
     relative = Path(path)
     if relative.anchor or ".." in relative.parts or "\x00" in path:
         raise ToolError("Use a relative path inside ASEPRITE_ASSETS_ROOT without '..'.")
@@ -150,6 +190,25 @@ def aseprite_doctor() -> AsepriteInfo:
 
 
 @mcp.tool(annotations=ToolAnnotations(read_only_hint=True, open_world_hint=False))
+def get_art_context() -> ArtContext:
+    """Read the project's visual references, canvas settings, palette, and style rules.
+
+    Use this before proposing a sprite or visual edit. Inspect the returned reference
+    paths and frames with get_sprite_preview when their appearance matters.
+    The profile describes its scope, such as small props.
+    """
+    try:
+        root = assets_root().resolve(strict=True)
+        context = read_art_context(root)
+    except (ArtContextError, OSError, RuntimeError) as error:
+        raise ToolError(str(error)) from error
+
+    for reference in context["references"]:
+        _, reference["path"] = resolve_sprite_path(reference["path"])
+    return ArtContext(context["version"], context["project"], context["references"], context["style"])
+
+
+@mcp.tool(annotations=ToolAnnotations(read_only_hint=True, open_world_hint=False))
 def get_sprite_info(path: str) -> SpriteInfo:
     """Read metadata from a saved .aseprite file relative to ASEPRITE_ASSETS_ROOT."""
     filename, relative_path = resolve_sprite_path(path)
@@ -162,6 +221,54 @@ def get_sprite_info(path: str) -> SpriteInfo:
         raise ToolError(result["error"])
     layers = [LayerInfo(**layer) for layer in result.pop("layers")]
     return SpriteInfo(path=relative_path, layers=layers, **result)
+
+
+@mcp.tool(annotations=ToolAnnotations(read_only_hint=True, open_world_hint=False))
+def get_sprite_timeline(path: str) -> SpriteTimeline:
+    """Inspect frame durations and animation tags in a saved .aseprite file.
+
+    Use a path relative to ASEPRITE_ASSETS_ROOT. Frame numbers start at 1,
+    and both tag endpoints are inclusive. Total duration counts each frame once.
+    """
+    filename, relative_path = resolve_sprite_path(path)
+    try:
+        result = run_lua(
+            SCRIPT_FOLDER / "sprite_timeline.lua",
+            "ASEPRITE_MCP_TIMELINE ",
+            filename=str(filename),
+        )
+    except AsepriteError as error:
+        raise ToolError(str(error)) from error
+
+    if "error" in result:
+        raise ToolError(result["error"])
+
+    frames = [FrameTiming(**frame) for frame in result["frames"]]
+    tags = [AnimationTag(**tag) for tag in result["tags"]]
+    return SpriteTimeline(
+        path=relative_path,
+        frame_count=len(frames),
+        total_duration_ms=sum(frame.duration_ms for frame in frames),
+        frames=frames,
+        tags=tags,
+    )
+
+
+@mcp.tool(annotations=ToolAnnotations(read_only_hint=True, open_world_hint=False))
+def get_editor_capture() -> list[TextContent | Image]:
+    """Show the latest capture explicitly shared by the Aseprite editor.
+
+    The preview comes from the active frame in memory and can include unsaved edits.
+    Check the capture timestamp and request a fresh capture when needed.
+    """
+    try:
+        metadata, png = read_editor_capture()
+    except EditorCaptureError as error:
+        raise ToolError(str(error)) from error
+    return [
+        TextContent(type="text", text=json.dumps(metadata, ensure_ascii=False, indent=2)),
+        Image(data=png, format="png"),
+    ]
 
 
 @mcp.tool(annotations=ToolAnnotations(read_only_hint=True, open_world_hint=False))

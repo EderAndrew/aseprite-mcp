@@ -1,0 +1,11 @@
+{
+  "name": "aseprite-mcp-capture",
+  "displayName": "Aseprite MCP",
+  "description": "Explicitly share a preview of the active document with the local Aseprite MCP.",
+  "version": "0.1.0",
+  "publisher": "nativcode",
+  "categories": ["Scripts"],
+  "contributes": {
+    "scripts": [{"path": "./capture.lua"}]
+  }
+}
