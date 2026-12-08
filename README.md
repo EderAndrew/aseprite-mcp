@@ -75,7 +75,7 @@ Use o escopo para indicar a quais peças o perfil se aplica.
 
 ## Capturar o documento aberto no Aseprite
 
-Compacte `package.json` e `capture.lua` da pasta [aseprite-extension](aseprite-extension/)
+Compacte `package.json`, `capture.lua` e `chat.lua` da pasta [aseprite-extension](aseprite-extension/)
 na raiz de um arquivo ZIP com a extensão `.aseprite-extension`. Abra o pacote no Aseprite
 ou instale-o pelas preferências, em **Extensions → Add Extension**.
 
@@ -91,6 +91,30 @@ local, configure `ASEPRITE_EDITOR_CAPTURE` com o caminho absoluto desse arquivo.
 editor autoriza a leitura da prévia capturada, inclusive para um documento aberto fora de
 `ASEPRITE_ASSETS_ROOT`. O editor mantém o documento e o arquivo original intactos. A captura
 tem limite de 2048 pixels por lado. O fluxo foi testado no macOS.
+
+## Chat do Artista no Aseprite
+
+Instale o pacote atualizado da extensão e use o Codex CLI autenticado. Em um
+terminal aberto na pasta deste projeto, inicie o serviço local:
+
+```sh
+uv sync --locked
+ASEPRITE_ASSETS_ROOT="/caminho/para/assets" uv run --locked python artist_chat.py
+```
+
+Abra **File → Scripts → MCP: Chat do Artista**, cole o código mostrado no terminal
+e clique em **Conectar**. Escreva uma pergunta e clique em **Enviar**. Para uma
+análise visual, marque **Enviar frame ativo e vizinhos salvos ao Codex**. A captura
+inclui mudanças sem salvar, com até 512 pixels por lado. Se o documento salvo
+estiver dentro da pasta autorizada, o chat consulta a timeline e os dois vizinhos
+pelo MCP. O histórico curto dura enquanto a conexão com o painel estiver ativa.
+
+Em **Analisar**, peça observações ou sugestões de texto. Em **Criar na camada vazia**,
+selecione uma camada visível e desbloqueada, vazia no frame ativo de um sprite RGB.
+Peça um desenho e clique em **Enviar**. A criação tem até 32 × 32 pixels, é
+centralizada no canvas e entra como uma única ação de **Desfazer**. Se o documento
+ou a seleção mudar enquanto o Codex trabalha, o painel mostra a prévia e deixa
+você escolher onde aplicar. Depois de revisar, use o salvamento normal do editor.
 
 ## Editar pixels em uma cópia
 

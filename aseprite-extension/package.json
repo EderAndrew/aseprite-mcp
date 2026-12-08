@@ -1,11 +1,20 @@
 {
   "name": "aseprite-mcp-capture",
   "displayName": "Aseprite MCP",
-  "description": "Explicitly share a preview of the active document with the local Aseprite MCP.",
-  "version": "0.1.0",
+  "description": "Share the active frame and review animation in the local Aseprite artist chat.",
+  "version": "0.3.0",
   "publisher": "nativcode",
-  "categories": ["Scripts"],
+  "categories": [
+    "Scripts"
+  ],
   "contributes": {
-    "scripts": [{"path": "./capture.lua"}]
+    "scripts": [
+      {
+        "path": "./capture.lua"
+      },
+      {
+        "path": "./chat.lua"
+      }
+    ]
   }
 }
